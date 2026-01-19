@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WOZ实验 - 跨设备聊天工具</title>
+ <!-- 先引入核心库firebase-app -->
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+<!-- 再引入数据库模块 -->
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', sans-serif;
+        }
+        body {
+            background-color: #f0f2f5;
+            padding: 20px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            color: #1a73e8;
+            font-size: 24px;
+        }
+        .chat-container {
+            max-width: 800px;
+            height: 500px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        .message {
+            margin: 10px 0;
+            padding: 12px 18px;
+            border-radius: 20px;
+            max-width: 70%;
+            word-wrap: break-word;
+        }
+        .user-message {
+            background: #e9eaed;
+            color: #333;
+            margin-right: auto;
+            border-bottom-left-radius: 4px;
+        }
+        .ai-message {
+            background: #1a73e8;
+            color: white;
+            margin-left: auto;
+            border-bottom-right-radius: 4px;
+            position: relative;
+        }
+        .ai-message::before {
+            content: "";
+            position: absolute;
+            left: -24px;
+            top: 10px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%231a73e8' d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z'/%3E%3C/svg%3E") center no-repeat;
+        }
+        .input-area {
+            max-width: 800px;
+            margin: 20px auto 0;
+            display: flex;
+            gap: 10px;
+        }
+        #user-input {
+            flex: 1;
+            padding: 12px 18px;
+            border: 1px solid #ddd;
+            border-radius: 24px;
+            font-size: 16px;
+            outline: none;
+        }
+        #user-input:focus {
+            border-color: #1a73e8;
+        }
+        .btn {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 24px;
+            background: #1a73e8;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        .btn:hover {
+            background: #1557b0;
+        }
+        .wizard-panel {
+            max-width: 800px;
+            margin: 10px auto;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            display: none;
+        }
+        .wizard-panel h3 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        #ai-reply {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            min-height: 80px;
+            margin-bottom: 10px;
+        }
+        .wizard-btns {
+            display: flex;
+            gap: 10px;
+        }
+        #toggle-wizard {
+            background: #666;
+        }
+        #toggle-wizard:hover {
+            background: #555;
+        }
+        #send-ai {
+            background: #28a745;
+        }
+        #send-ai:hover {
+            background: #218838;
+        }
+        #clear-chat {
+            background: #dc3545;
+        }
+        #clear-chat:hover {
+            background: #c82333;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>健康信息咨询助手</h1>
+        <p>请输入问题，获取AI回复（跨设备同步）</p>
+    </div>
+
+    <div class="chat-container" id="chat-container"></div>
+
+    <div class="input-area">
+        <input type="text" id="user-input" placeholder="输入你的问题...">
+        <button class="btn" id="send-user">发送</button>
+        <button class="btn" id="toggle-wizard">巫师模式</button>
+    </div>
+
+    <div class="wizard-panel" id="wizard-panel">
+        <h3>巫师回复区（输入AI回复内容）</h3>
+        <textarea id="ai-reply" placeholder="输入AI要回复的内容..."></textarea>
+        <div class="wizard-btns">
+            <button class="btn" id="send-ai">发送AI回复</button>
+            <button class="btn" id="clear-chat">清空对话</button>
+        </div>
+    </div>
+
+<script>
+// 等待页面所有脚本加载完成后再初始化
+window.onload = function() {
+  try {
+    // ==================== 1. 替换为你的Firebase完整配置 ====================
+    const firebaseConfig = {
+      apiKey: "AIzaSyCdOxKtbilAWUIMpOHnzA-l9etKuZZyeKk",
+      authDomain: "woz-experiment.firebaseapp.com",
+      databaseURL: "https://woz-experiment-default-rtdb.firebaseio.com",
+      projectId: "woz-experiment",
+      storageBucket: "woz-experiment.firebasestorage.app",
+      messagingSenderId: "1058593940497",
+      appId: "1:1058593940497:web:ffe13466d439bb6fe6bdb0"
+    };
+    // 如何获取？Firebase控制台 → 项目设置 → 通用 → 你的应用 → 复制配置
+    // ==================================================================
+
+    // 2. 初始化Firebase并连接数据库
+    try {
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref('woz_chat'); // 消息存储路径
+        console.log("Firebase初始化成功！");
+    } catch (error) {
+        console.error("Firebase初始化失败：", error);
+        alert("数据库连接失败，请检查配置！");
+    }
+
+    // 3. 获取页面元素（确保所有元素都能正确获取）
+    const chatContainer = document.getElementById('chat-container');
+    const userInput = document.getElementById('user-input');
+    const sendUserBtn = document.getElementById('send-user');
+    const toggleWizardBtn = document.getElementById('toggle-wizard');
+    const wizardPanel = document.getElementById('wizard-panel');
+    const aiReplyInput = document.getElementById('ai-reply');
+    const sendAiBtn = document.getElementById('send-ai');
+    const clearChatBtn = document.getElementById('clear-chat');
+
+    // 4. 监听数据库消息变化，实时更新聊天界面
+    function listenForMessages() {
+        const db = firebase.database().ref('woz_chat');
+        db.on('value', (snapshot) => {
+            const messages = snapshot.val();
+            renderMessages(messages); // 渲染消息
+        }, (error) => {
+            console.error("监听消息失败：", error);
+            alert("获取消息失败，请检查网络或权限！");
+        });
+    }
+
+    // 5. 渲染消息到聊天窗口
+    function renderMessages(messages) {
+        chatContainer.innerHTML = ''; // 清空现有内容
+        if (!messages) {
+            // 初始欢迎消息
+            const welcomeMsg = document.createElement('div');
+            welcomeMsg.className = 'message ai-message';
+            welcomeMsg.textContent = '您好！我可以解答健康相关问题，欢迎提问。';
+            chatContainer.appendChild(welcomeMsg);
+            return;
+        }
+        // 遍历所有消息并显示
+        Object.values(messages).forEach(msg => {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${msg.role === 'user' ? 'user-message' : 'ai-message'}`;
+            msgDiv.textContent = msg.content;
+            chatContainer.appendChild(msgDiv);
+        });
+        // 滚动到最新消息
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    // 6. 参与者发送消息
+    sendUserBtn.addEventListener('click', () => {
+        const text = userInput.value.trim();
+        if (!text) return;
+
+        const db = firebase.database().ref('woz_chat');
+        db.push().set({
+            role: 'user',
+            content: text,
+            time: new Date().getTime()
+        }).then(() => {
+            console.log("用户消息发送成功：", text);
+            userInput.value = ''; // 清空输入框
+        }).catch((error) => {
+            console.error("用户消息发送失败：", error);
+            alert("发送失败，请重试！");
+        });
+    });
+
+    // 按Enter发送用户消息
+    userInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') sendUserBtn.click();
+    });
+
+    // 7. 切换巫师面板显示/隐藏
+    toggleWizardBtn.addEventListener('click', () => {
+        wizardPanel.style.display = wizardPanel.style.display === 'none' ? 'block' : 'none';
+        toggleWizardBtn.textContent = wizardPanel.style.display === 'block' ? '隐藏巫师' : '巫师模式';
+    });
+
+    // 8. 巫师发送AI回复
+    sendAiBtn.addEventListener('click', () => {
+        const text = aiReplyInput.value.trim();
+        if (!text) return;
+
+        const db = firebase.database().ref('woz_chat');
+        db.push().set({
+            role: 'ai',
+            content: text,
+            time: new Date().getTime()
+        }).then(() => {
+            console.log("AI回复发送成功：", text);
+            aiReplyInput.value = ''; // 清空输入框
+        }).catch((error) => {
+            console.error("AI回复发送失败：", error);
+            alert("发送失败，请重试！");
+        });
+    });
+
+    // 9. 清空对话
+    clearChatBtn.addEventListener('click', () => {
+        if (confirm("确定要清空所有对话吗？")) {
+            const db = firebase.database().ref('woz_chat');
+            db.remove().then(() => {
+                console.log("对话已清空");
+            }).catch((error) => {
+                console.error("清空失败：", error);
+                alert("清空失败，请重试！");
+            });
+        }
+    });
+
+    // 页面加载完成后开始监听消息
+    listenForMessages();
+  } catch (error) {
+    console.error("初始化过程出错：", error);
+  }
+};
+</script>
+</body>
+</html>
